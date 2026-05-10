@@ -1,0 +1,545 @@
+import { useState, useEffect, useRef, useCallback } from "react";
+
+const PATTERNS = {
+  SV:   { label: "第1文型 SV",   formula: "S ＋ V",              tip: "Vの後に目的語も補語もない。「〜する」だけで意味が完結。" },
+  SVC:  { label: "第2文型 SVC",  formula: "S ＋ V ＋ C",         tip: "S＝Cが成り立つ。be動詞・look・become・feelなどが多い。" },
+  SVO:  { label: "第3文型 SVO",  formula: "S ＋ V ＋ O",         tip: "Vの対象（O）がある。S≠O。「〜を…する」。" },
+  SVOO: { label: "第4文型 SVOO", formula: "S ＋ V ＋ O₁ ＋ O₂", tip: "Oが2つ。「〜に（O₁人）…を（O₂モノ）する」。" },
+  SVOC: { label: "第5文型 SVOC", formula: "S ＋ V ＋ O ＋ C",   tip: "O＝Cが成り立つ。call/make/find/nameなど。" },
+};
+
+const STAGES = [
+  { id:0, name:"第1文型 SV", unlocked:true, monster:{emoji:"🐸",name:"ガマガエル",maxHp:6}, questions:[
+    { qtype:"sv", s:"I run.", jp:"私は走る。", type:"SV", sv:{words:["I","run","."], answer:"I", role:"S", question:"主語（S）はどれ？"}, hint:"「だれが」走るのか → 主語（S）。" },
+    { qtype:"sv", s:"I run.", jp:"私は走る。", type:"SV", sv:{words:["I","run","."], answer:"run", role:"V", question:"動詞（V）はどれ？"}, hint:"「走る」という動作を表す単語が動詞（V）。" },
+    { qtype:"eq", s:"I run.", jp:"私は走る。", type:"SV", eq:{question:"「I」と「run」はイコール（＝）の関係？", answer:"No", explain:"I＝run とは言えない。runは「走る」という動作。状態を表す補語ではない → 第1文型 SV。"}, hint:"I＝runとは言えない。runの後に何もない。" },
+    { qtype:"sv", s:"Birds sing.", jp:"鳥たちは歌う。", type:"SV", sv:{words:["Birds","sing","."], answer:"Birds", role:"S", question:"主語（S）はどれ？"}, hint:"「だれが・なにが」歌うのか → 主語（S）。" },
+    { qtype:"mc", s:"She smiled.", jp:"彼女はほほえんだ。", type:"SV", q:"smiledの後に何もない。文型は？", hint:"「ほほえんだ」だけで完結。後ろに何もない → SV。", choices:["SV","SVC","SVO","SVOC"] },
+    { qtype:"sort", s:"", jp:"その犬は速く走る。", type:"SV", sort:{words:["The","dog","runs","fast","."], answer:["The","dog","runs","fast","."]}, hint:"「走る」はruns。「速く」はfast（副詞）。The dog＋runs → SV。", q:"日本語に合う英文を作ろう" },
+  ]},
+  { id:1, name:"第2文型 SVC", unlocked:false, monster:{emoji:"🦎",name:"トカゲ戦士",maxHp:6}, questions:[
+    { qtype:"sv", s:"She is happy.", jp:"彼女は幸せだ。", type:"SVC", sv:{words:["She","is","happy","."], answer:"She", role:"S", question:"主語（S）はどれ？"}, hint:"「だれが」幸せなのか → 主語（S）。" },
+    { qtype:"sv", s:"She is happy.", jp:"彼女は幸せだ。", type:"SVC", sv:{words:["She","is","happy","."], answer:"is", role:"V", question:"動詞（V）はどれ？"}, hint:"be動詞（is）が動詞（V）。happyは補語（C）。" },
+    { qtype:"eq", s:"She is happy.", jp:"彼女は幸せだ。", type:"SVC", eq:{question:"「She」と「happy」はイコール（＝）の関係？", answer:"Yes", explain:"She＝happy（彼女は幸せ）が成り立つ！ happyは補語（C）→ 第2文型 SVC。"}, hint:"She＝happy は成り立つ？ be動詞の後ろは補語になりやすい。" },
+    { qtype:"sv", s:"He looks tired.", jp:"彼は疲れているように見える。", type:"SVC", sv:{words:["He","looks","tired","."], answer:"looks", role:"V", question:"動詞（V）はどれ？"}, hint:"「〜に見える」という動詞はlooks。tiredは補語（C）。" },
+    { qtype:"mc", s:"She became a doctor.", jp:"彼女は医者になった。", type:"SVC", q:"She ＝ a doctor が成り立つ。文型は？", hint:"became（なった）の後の a doctor は補語（C）。She＝a doctor → SVC。", choices:["SVO","SVC","SVOO","SVOC"] },
+    { qtype:"sort", s:"", jp:"空は青く見える。", type:"SVC", sort:{words:["The","sky","looks","blue","."], answer:["The","sky","looks","blue","."]}, hint:"「見える」はlooks。「青い」はblue（補語C）。The sky＝blue → SVC。", q:"日本語に合う英文を作ろう" },
+  ]},
+  { id:2, name:"第3文型 SVO", unlocked:false, monster:{emoji:"🐉",name:"ドラゴン",maxHp:6}, questions:[
+    { qtype:"sv", s:"I like music.", jp:"私は音楽が好きだ。", type:"SVO", sv:{words:["I","like","music","."], answer:"I", role:"S", question:"主語（S）はどれ？"}, hint:"「だれが」音楽を好きなのか → 主語（S）。" },
+    { qtype:"sv", s:"I like music.", jp:"私は音楽が好きだ。", type:"SVO", sv:{words:["I","like","music","."], answer:"like", role:"V", question:"動詞（V）はどれ？"}, hint:"「好む」という動作を表す単語が動詞（V）。musicは目的語（O）。" },
+    { qtype:"eq", s:"I like music.", jp:"私は音楽が好きだ。", type:"SVO", eq:{question:"「I」と「music」はイコール（＝）の関係？", answer:"No", explain:"I＝music とは言えない。musicはlikeの対象（目的語O）。I≠music → 第3文型 SVO。"}, hint:"私＝音楽とは言えない。musicはlikeの「対象」。" },
+    { qtype:"sv", s:"She reads books.", jp:"彼女は本を読む。", type:"SVO", sv:{words:["She","reads","books","."], answer:"reads", role:"V", question:"動詞（V）はどれ？"}, hint:"「読む」という動作を表す単語が動詞（V）。booksは目的語（O）。" },
+    { qtype:"mc", s:"They study English.", jp:"彼らは英語を勉強する。", type:"SVO", q:"English は study の目的語（O）。文型は？", hint:"「英語を勉強する」→ Englishはstudyの対象（O）→ SVO。", choices:["SV","SVC","SVO","SVOO"] },
+    { qtype:"sort", s:"", jp:"私は彼を知っている。", type:"SVO", sort:{words:["I","know","him","."], answer:["I","know","him","."]}, hint:"「知っている」はknow。「彼を」はhim（目的語O）→ SVO。", q:"日本語に合う英文を作ろう" },
+  ]},
+  { id:3, name:"第4文型 SVOO", unlocked:false, monster:{emoji:"🧙",name:"まほうつかい",maxHp:6}, questions:[
+    { qtype:"sv", s:"She gave me a book.", jp:"彼女は私に本をくれた。", type:"SVOO", sv:{words:["She","gave","me","a book","."], answer:"She", role:"S", question:"主語（S）はどれ？"}, hint:"「だれが」本をくれたのか → 主語（S）。" },
+    { qtype:"sv", s:"She gave me a book.", jp:"彼女は私に本をくれた。", type:"SVOO", sv:{words:["She","gave","me","a book","."], answer:"gave", role:"V", question:"動詞（V）はどれ？"}, hint:"「あげた」という動作を表す単語が動詞（V）。meとa bookは目的語（O₁・O₂）。" },
+    { qtype:"eq", s:"She gave me a book.", jp:"彼女は私に本をくれた。", type:"SVOO", eq:{question:"目的語（O）は「me」と「a book」の2つある？", answer:"Yes", explain:"gave の後にme（O₁：人）とa book（O₂：モノ）の2つがある → 第4文型 SVOO！"}, hint:"「私に（O₁）」「本を（O₂）」→ Oが2つあるか確認しよう。" },
+    { qtype:"sv", s:"He told me the story.", jp:"彼は私にその話をした。", type:"SVOO", sv:{words:["He","told","me","the story","."], answer:"told", role:"V", question:"動詞（V）はどれ？"}, hint:"「話した」という動作を表す単語が動詞（V）。meとthe storyが目的語（O₁・O₂）。" },
+    { qtype:"mc", s:"I sent her a letter.", jp:"私は彼女に手紙を送った。", type:"SVOO", q:"sent の後にO₁（her）とO₂（a letter）がある。文型は？", hint:"「彼女に（O₁）手紙を（O₂）送った」→ Oが2つ → SVOO。", choices:["SVO","SVC","SVOO","SVOC"] },
+    { qtype:"sort", s:"", jp:"彼は私に写真を見せた。", type:"SVOO", sort:{words:["He","showed","me","pictures","."], answer:["He","showed","me","pictures","."]}, hint:"「見せた」はshowed。「私に（O₁）」me、「写真を（O₂）」pictures → SVOO。", q:"日本語に合う英文を作ろう" },
+  ]},
+  { id:4, name:"第5文型 SVOC ＆ 総復習", unlocked:false, monster:{emoji:"👑",name:"ラスボス・キング",maxHp:6}, questions:[
+    { qtype:"sv", s:"They call him Ken.", jp:"彼らは彼をケンと呼ぶ。", type:"SVOC", sv:{words:["They","call","him","Ken","."], answer:"They", role:"S", question:"主語（S）はどれ？"}, hint:"「だれが」彼をケンと呼ぶのか → 主語（S）。" },
+    { qtype:"sv", s:"They call him Ken.", jp:"彼らは彼をケンと呼ぶ。", type:"SVOC", sv:{words:["They","call","him","Ken","."], answer:"call", role:"V", question:"動詞（V）はどれ？"}, hint:"「呼ぶ」という動作が動詞（V）。himが目的語（O）、Kenが補語（C）。" },
+    { qtype:"eq", s:"They call him Ken.", jp:"彼らは彼をケンと呼ぶ。", type:"SVOC", eq:{question:"「him」と「Ken」はイコール（＝）の関係？", answer:"Yes", explain:"him＝Ken（彼がケン）が成り立つ！ O＝Cの関係 → 第5文型 SVOC。"}, hint:"「彼」と「ケン」は同一人物 → O＝Cが成り立つ？" },
+    { qtype:"mc", s:"She made me happy.", jp:"彼女は私を幸せにした。", type:"SVOC", q:"me（O）＝ happy（C）が成り立つ。文型は？", hint:"「私が幸せ（な状態）」→ me＝happy → SVOC。", choices:["SVO","SVC","SVOO","SVOC"] },
+    { qtype:"mc", s:"He named the cat Luna.", jp:"彼はその猫をルナと名付けた。", type:"SVOC", q:"the cat（O）＝ Luna（C）が成り立つ。文型は？", hint:"「猫がルナ」→ the cat＝Luna → SVOC。nameはSVOCの動詞。", choices:["SVO","SVOO","SVC","SVOC"] },
+    { qtype:"sort", s:"", jp:"彼女は部屋をきれいに保った。", type:"SVOC", sort:{words:["She","kept","the","room","clean","."], answer:["She","kept","the","room","clean","."]}, hint:"「保った」はkept。「部屋を」the room（O）、「きれいに」clean（C）→ the room＝clean → SVOC。", q:"日本語に合う英文を作ろう" },
+  ]},
+];
+
+function shuffleNotSame(arr, answer) {
+  let result, tries = 0;
+  do { result = [...arr].sort(() => Math.random() - 0.5); tries++; }
+  while (tries < 20 && JSON.stringify(result) === JSON.stringify(answer));
+  return result;
+}
+function shuffle(arr) { return [...arr].sort(() => Math.random() - 0.5); }
+
+const QTYPE_CONFIG = {
+  mc:   { label:"✅ 4択問題",      color:"#818cf8" },
+  eq:   { label:"🟰 イコール問題", color:"#34d399" },
+  sv:   { label:"🔤 S・V選択問題", color:"#fb923c" },
+  sort: { label:"🔀 並べ替え問題", color:"#f472b6" },
+};
+
+function HpBar({ hp, max = 3 }) {
+  const pct = Math.max(0, (hp / max) * 100);
+  const color = pct > 60 ? "#4ade80" : pct > 30 ? "#facc15" : "#f87171";
+  return (
+    <div style={{ flex:1, height:10, background:"#1a1a2e", borderRadius:8, overflow:"hidden", border:"1px solid #2a2a4a" }}>
+      <div style={{ height:"100%", width:pct+"%", background:color, borderRadius:8, transition:"width 0.4s, background 0.4s" }} />
+    </div>
+  );
+}
+
+function MonsterHpBar({ hp, maxHp }) {
+  const pct = Math.max(0, (hp / maxHp) * 100);
+  return (
+    <div style={{ height:8, background:"#1a1a2e", borderRadius:8, margin:"6px auto 0", maxWidth:220, overflow:"hidden", border:"1px solid #2a2a4a" }}>
+      <div style={{ height:"100%", width:pct+"%", background:"linear-gradient(90deg,#ef4444,#f97316)", borderRadius:8, transition:"width 0.4s" }} />
+    </div>
+  );
+}
+
+function DamageFlash({ trigger }) {
+  const [visible, setVisible] = useState(false);
+  const prev = useRef(0);
+  useEffect(() => {
+    if (trigger !== prev.current) {
+      prev.current = trigger;
+      setVisible(true);
+      const t = setTimeout(() => setVisible(false), 900);
+      return () => clearTimeout(t);
+    }
+  }, [trigger]);
+  if (!visible) return null;
+  return (
+    <div style={{ position:"absolute", top:"30%", left:"50%", transform:"translate(-50%,-50%)", fontSize:22, fontWeight:800, color:"#f97316", pointerEvents:"none", animation:"floatDmg 0.9s forwards", whiteSpace:"nowrap" }}>
+      ダメージ！
+    </div>
+  );
+}
+
+function MCQuestion({ q, answered, onAnswer }) {
+  const [shuffled] = useState(() => shuffle(q.choices));
+  const [chosen, setChosen] = useState(null);
+  const pick = (c) => { if (answered) return; setChosen(c); onAnswer(c); };
+  return (
+    <div style={{ marginBottom:"0.85rem" }}>
+      <div style={{ fontSize:15, fontWeight:600, color:"#e2e8f0", marginBottom:10 }}>{q.q}</div>
+      <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:8 }}>
+        {shuffled.map(c => {
+          const isCorrect = c === q.type, isChosen = c === chosen;
+          let bg="rgba(255,255,255,0.05)", border="1px solid rgba(255,255,255,0.1)", color="#e2e8f0";
+          if (answered && isCorrect) { bg="rgba(16,185,129,0.18)"; border="1px solid #10b981"; color="#34d399"; }
+          else if (answered && isChosen && !isCorrect) { bg="rgba(239,68,68,0.18)"; border="1px solid #ef4444"; color="#f87171"; }
+          return (
+            <button key={c} onClick={() => pick(c)} disabled={answered}
+              style={{ background:bg, border, borderRadius:10, padding:"12px", fontSize:15, fontWeight:700, color, cursor:answered?"default":"pointer", fontFamily:"inherit", transition:"all 0.15s" }}>
+              {c}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+function EQQuestion({ q, answered, onAnswer }) {
+  const [chosen, setChosen] = useState(null);
+  const pick = (v) => { if (answered) return; setChosen(v); onAnswer(v); };
+  return (
+    <div style={{ marginBottom:"0.85rem" }}>
+      <div style={{ fontSize:15, fontWeight:600, color:"#e2e8f0", marginBottom:12 }}>{q.eq.question}</div>
+      <div style={{ display:"flex", gap:10, flexWrap:"wrap" }}>
+        {[{v:"Yes",label:"はい（＝成り立つ）"},{v:"No",label:"いいえ（成り立たない）"}].map(({v,label}) => {
+          const isCorrect = v === q.eq.answer, isChosen = v === chosen;
+          let bg="rgba(255,255,255,0.05)", border="1px solid rgba(255,255,255,0.1)", color="#e2e8f0";
+          if (answered && isCorrect) { bg="rgba(16,185,129,0.18)"; border="1px solid #10b981"; color="#34d399"; }
+          else if (answered && isChosen && !isCorrect) { bg="rgba(239,68,68,0.18)"; border="1px solid #ef4444"; color="#f87171"; }
+          return (
+            <button key={v} onClick={() => pick(v)} disabled={answered}
+              style={{ background:bg, border, borderRadius:10, padding:"10px 20px", fontSize:14, fontWeight:700, color, cursor:answered?"default":"pointer", fontFamily:"inherit", transition:"all 0.15s" }}>
+              {label}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+function SVQuestion({ q, answered, onAnswer }) {
+  const mainWords = q.sv.words.filter(w => w !== ".");
+  const [shuffled] = useState(() => shuffle(mainWords));
+  const [chosen, setChosen] = useState(null);
+  const pick = (w) => { if (answered) return; setChosen(w); onAnswer(w); };
+  return (
+    <div style={{ marginBottom:"0.85rem" }}>
+      <div style={{ fontSize:15, fontWeight:600, color:"#e2e8f0", marginBottom:12 }}>{q.sv.question}</div>
+      <div style={{ display:"flex", flexWrap:"wrap", gap:8 }}>
+        {shuffled.map((w,i) => {
+          const isCorrect = w === q.sv.answer, isChosen = w === chosen;
+          let bg="rgba(255,255,255,0.07)", border="1px solid rgba(255,255,255,0.15)", color="#e2e8f0";
+          if (answered && isCorrect) { bg="rgba(16,185,129,0.18)"; border="1px solid #10b981"; color="#34d399"; }
+          else if (answered && isChosen && !isCorrect) { bg="rgba(239,68,68,0.18)"; border="1px solid #ef4444"; color="#f87171"; }
+          return (
+            <button key={i} onClick={() => pick(w)} disabled={answered}
+              style={{ background:bg, border, borderRadius:9, padding:"10px 18px", fontSize:16, fontWeight:700, color, cursor:answered?"default":"pointer", fontFamily:"inherit", transition:"all 0.15s" }}>
+              {w}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+function SortQuestion({ q, sortPlaced, answered, feedback, onAdd, onRemove, onClear, onCheck }) {
+  const [shuffledBank] = useState(() => shuffleNotSame(q.sort.words, q.sort.answer));
+  const totalCnt = {}, placedCnt = {};
+  shuffledBank.forEach(w => { totalCnt[w]=(totalCnt[w]||0)+1; });
+  sortPlaced.forEach(w => { placedCnt[w]=(placedCnt[w]||0)+1; });
+  const isOk = feedback?.ok;
+
+  const bankItems = [];
+  const seen = {};
+  shuffledBank.forEach((w, idx) => {
+    if (!seen[w]) seen[w] = 0;
+    const copyIdx = seen[w]; seen[w]++;
+    const used = copyIdx < (placedCnt[w]||0);
+    bankItems.push(
+      <span key={idx} onClick={() => !used && !answered && onAdd(w)}
+        style={{ display:"inline-block", background:"rgba(255,255,255,0.06)", border:"1px solid rgba(255,255,255,0.1)", borderRadius:7, padding:"6px 12px", fontSize:14, fontWeight:700, color:used?"#334155":"#e2e8f0", cursor:(used||answered)?"default":"pointer", opacity:used?0.35:1, userSelect:"none", transition:"all 0.15s" }}>
+        {w}
+      </span>
+    );
+  });
+
+  return (
+    <div style={{ marginBottom:"0.85rem" }}>
+      <div style={{ fontSize:12, color:"#64748b", marginBottom:4 }}>並べ替えて正しい英文を作ろう</div>
+      <div style={{ minHeight:48, padding:10, background:"rgba(99,102,241,0.07)", border:"1px solid rgba(99,102,241,0.22)", borderRadius:10, display:"flex", flexWrap:"wrap", gap:6, alignItems:"center", marginBottom:8 }}>
+        {sortPlaced.length === 0
+          ? <span style={{ fontSize:13, color:"#475569" }}>ここに単語を並べよう</span>
+          : sortPlaced.map((w,i) => (
+            <span key={i} onClick={() => onRemove(i)}
+              style={{ display:"inline-block", background:answered?(isOk?"rgba(16,185,129,0.2)":"rgba(239,68,68,0.2)"):"rgba(99,102,241,0.25)", border:`1px solid ${answered?(isOk?"#10b981":"#ef4444"):"rgba(99,102,241,0.5)"}`, color:answered?(isOk?"#34d399":"#f87171"):"#a5b4fc", borderRadius:7, padding:"6px 12px", fontSize:14, fontWeight:700, cursor:answered?"default":"pointer", userSelect:"none" }}>
+              {w}
+            </span>
+          ))
+        }
+      </div>
+      <div style={{ fontSize:12, color:"#64748b", marginBottom:4 }}>単語リスト（タップで追加）</div>
+      <div style={{ minHeight:44, padding:8, background:"rgba(255,255,255,0.03)", border:"1px solid rgba(255,255,255,0.08)", borderRadius:10, display:"flex", flexWrap:"wrap", gap:6, alignItems:"center", marginBottom:8 }}>
+        {bankItems}
+      </div>
+      <div style={{ display:"flex", gap:8 }}>
+        <button onClick={onCheck} disabled={sortPlaced.length===0||answered}
+          style={{ background:"linear-gradient(135deg,#6366f1,#8b5cf6)", color:"#fff", border:"none", borderRadius:10, padding:"9px 20px", fontSize:14, fontWeight:700, cursor:(sortPlaced.length===0||answered)?"not-allowed":"pointer", opacity:(sortPlaced.length===0||answered)?0.5:1, fontFamily:"inherit" }}>
+          答え合わせ
+        </button>
+        {!answered && (
+          <button onClick={onClear}
+            style={{ background:"rgba(255,255,255,0.07)", color:"#94a3b8", border:"1px solid rgba(255,255,255,0.12)", borderRadius:10, padding:"9px 16px", fontSize:14, cursor:"pointer", fontFamily:"inherit" }}>
+            リセット
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+export default function EnglishBattleGame() {
+  const [screen, setScreen] = useState("title");
+  const [unlocked, setUnlocked] = useState([true,false,false,false,false]);
+  const [stageIdx, setStageIdx] = useState(0);
+  const [qIdx, setQIdx] = useState(0);
+  const [hp, setHp] = useState(3);
+  const [score, setScore] = useState(0);
+  const [monsterHp, setMonsterHp] = useState(6);
+  const [answered, setAnswered] = useState(false);
+  const [correct, setCorrect] = useState(0);
+  const [total, setTotal] = useState(0);
+  const [combo, setCombo] = useState(0);
+  const [maxCombo, setMaxCombo] = useState(0);
+  const [sortPlaced, setSortPlaced] = useState([]);
+  const [feedback, setFeedback] = useState(null);
+  const [hintVisible, setHintVisible] = useState(false);
+  const [comboPopup, setComboPopup] = useState(null);
+  const [damageTrigger, setDamageTrigger] = useState(0);
+  const [won, setWon] = useState(false);
+  const comboTimer = useRef(null);
+
+  const stg = STAGES[stageIdx];
+  const q = stg.questions[qIdx];
+
+  const startStage = (idx) => {
+    setStageIdx(idx); setQIdx(0); setHp(3);
+    setMonsterHp(STAGES[idx].monster.maxHp);
+    setScore(0); setCorrect(0); setTotal(0); setCombo(0); setMaxCombo(0);
+    setSortPlaced([]); setFeedback(null); setHintVisible(false);
+    setComboPopup(null); setDamageTrigger(0); setWon(false);
+    setScreen("battle");
+  };
+
+  const applyOk = (newCombo, basePoints) => {
+    const bonus = newCombo >= 3 ? 2 : 1;
+    setScore(s => s + basePoints * bonus);
+    setMaxCombo(m => Math.max(m, newCombo));
+    setMonsterHp(h => Math.max(0, h - 1));
+    setDamageTrigger(d => d + 1);
+    setCorrect(c => c + 1);
+    if (newCombo >= 3) {
+      setComboPopup(`${newCombo}コンボ！ ×2ポイント！`);
+      if (comboTimer.current) clearTimeout(comboTimer.current);
+      comboTimer.current = setTimeout(() => setComboPopup(null), 1400);
+    }
+  };
+
+  const processResult = (ok, msg, basePoints = 10) => {
+    setAnswered(true);
+    setTotal(t => t + 1);
+    setFeedback({ ok, msg });
+    setHintVisible(false);
+    if (ok) {
+      const nc = combo + 1;
+      setCombo(nc);
+      applyOk(nc, basePoints);
+    } else {
+      setCombo(0);
+      setHp(h => Math.max(0, h - 1));
+    }
+  };
+
+  const answerMC = (chosen) => {
+    if (answered) return;
+    const ok = chosen === q.type;
+    processResult(ok, ok
+      ? `${PATTERNS[q.type].label} — ${PATTERNS[q.type].tip}`
+      : `正解は ${q.type}（${PATTERNS[q.type].label}）— ${PATTERNS[q.type].tip}`);
+  };
+
+  const answerEQ = (chosen) => {
+    if (answered) return;
+    const ok = chosen === q.eq.answer;
+    processResult(ok, q.eq.explain);
+  };
+
+  const answerSV = (chosen) => {
+    if (answered) return;
+    const ok = chosen === q.sv.answer;
+    const roleLabel = q.sv.role === "S" ? "主語（S）" : "動詞（V）";
+    processResult(ok, ok
+      ? `「${q.sv.answer}」が${roleLabel}です。${PATTERNS[q.type].tip}`
+      : `正しい${roleLabel}は「${q.sv.answer}」。${PATTERNS[q.type].tip}`);
+  };
+
+  const checkSort = () => {
+    if (answered) return;
+    const ok = JSON.stringify(sortPlaced) === JSON.stringify(q.sort.answer);
+    setAnswered(true);
+    setTotal(t => t + 1);
+    setHintVisible(false);
+    if (ok) {
+      const nc = combo + 1;
+      setCombo(nc);
+      applyOk(nc, 20);
+      setFeedback({ ok:true, msg:`正解！ ${PATTERNS[q.type].label} — ${PATTERNS[q.type].tip}` });
+    } else {
+      setCombo(0);
+      setHp(h => Math.max(0, h - 1));
+      setFeedback({ ok:false, msg:`不正解… 正解は：${q.sort.answer.join(" ")}` });
+    }
+  };
+
+  const nextQuestion = () => {
+    if (hp <= 0) { setScreen("result"); setWon(false); return; }
+    if (monsterHp <= 1) {
+      setUnlocked(u => { const n=[...u]; if(stageIdx+1<STAGES.length) n[stageIdx+1]=true; return n; });
+      setScreen("result"); setWon(true); return;
+    }
+    const nextIdx = qIdx + 1;
+    if (nextIdx >= stg.questions.length) {
+      setUnlocked(u => { const n=[...u]; if(stageIdx+1<STAGES.length) n[stageIdx+1]=true; return n; });
+      setScreen("result"); setWon(hp > 0); return;
+    }
+    setQIdx(nextIdx);
+    setSortPlaced([]); setFeedback(null); setHintVisible(false); setAnswered(false);
+  };
+
+  const addSortWord = (w) => {
+    if (answered) return;
+    const tot = q.sort.words.filter(x=>x===w).length;
+    const placed = sortPlaced.filter(x=>x===w).length;
+    if (placed >= tot) return;
+    setSortPlaced(p => [...p, w]);
+  };
+  const removeSortWord = (idx) => { if (answered) return; setSortPlaced(p => p.filter((_,i)=>i!==idx)); };
+  const clearSort = () => { if (answered) return; setSortPlaced([]); };
+
+  const root = { fontFamily:"'Noto Sans JP','M PLUS Rounded 1c',system-ui,sans-serif", background:"linear-gradient(135deg,#09090f 0%,#0d0d2b 100%)", minHeight:"100vh", color:"#e2e8f0", padding:"0.75rem 0.5rem 2rem" };
+  const wrap = { maxWidth:600, margin:"0 auto" };
+  const card = { background:"rgba(18,18,45,0.88)", border:"1px solid rgba(99,102,241,0.22)", borderRadius:16, padding:"1rem 1.25rem", marginBottom:"0.85rem", backdropFilter:"blur(8px)" };
+  const btn = (v="default") => ({
+    border:"none", borderRadius:10, padding:"9px 18px", fontSize:14, fontWeight:700, cursor:"pointer", transition:"all 0.15s", fontFamily:"inherit",
+    ...(v==="primary" ? { background:"linear-gradient(135deg,#6366f1,#8b5cf6)", color:"#fff", boxShadow:"0 4px 14px rgba(99,102,241,0.4)" }
+      : v==="success" ? { background:"linear-gradient(135deg,#059669,#10b981)", color:"#fff" }
+      : { background:"rgba(255,255,255,0.07)", color:"#cbd5e1", border:"1px solid rgba(255,255,255,0.12)" }),
+  });
+
+  const GS = () => (
+    <style>{`
+      @keyframes monsterBounce { 0%,100%{transform:translateY(0);} 50%{transform:translateY(-8px);} }
+      @keyframes popCombo { 0%{opacity:0;transform:translateX(-50%) scale(0.7);} 20%{opacity:1;transform:translateX(-50%) scale(1.1);} 80%{opacity:1;transform:translateX(-50%) scale(1);} 100%{opacity:0;transform:translateX(-50%) scale(0.9);} }
+      @keyframes floatDmg { 0%{opacity:1;transform:translate(-50%,-10px);} 100%{opacity:0;transform:translate(-50%,-60px);} }
+    `}</style>
+  );
+
+  if (screen === "title") return (
+    <div style={root}><div style={wrap}>
+      <div style={{ textAlign:"center", padding:"2rem 1rem" }}>
+        <div style={{ fontSize:72, marginBottom:8, filter:"drop-shadow(0 0 24px rgba(99,102,241,0.7))" }}>⚔️</div>
+        <h1 style={{ fontSize:28, fontWeight:800, background:"linear-gradient(90deg,#818cf8,#c084fc)", WebkitBackgroundClip:"text", WebkitTextFillColor:"transparent", marginBottom:8 }}>英語文型バトル！</h1>
+        <p style={{ fontSize:14, color:"#94a3b8", lineHeight:1.9, marginBottom:24 }}>
+          文型を当てて、モンスターを倒せ！<br/>
+          ✅ 4択 ／ 🟰 イコール ／ 🔤 S・V選択 ／ 🔀 並べ替え<br/>
+          4種類のバトルで英語の５文型を攻略しよう。
+        </p>
+        <div style={{ display:"flex", gap:10, justifyContent:"center", flexWrap:"wrap", marginBottom:12 }}>
+          <button style={btn("primary")} onClick={() => setScreen("select")}>🎮 ゲームスタート</button>
+          <button style={btn()} onClick={() => setScreen("ref")}>📖 文型まとめ</button>
+        </div>
+        <div style={{ fontSize:12, color:"#475569" }}>全5ステージ ／ 各6問（最終問題は並べ替え）</div>
+      </div>
+    </div><GS/></div>
+  );
+
+  if (screen === "ref") return (
+    <div style={root}><div style={wrap}>
+      <div style={{ display:"flex", alignItems:"center", gap:10, marginBottom:16 }}>
+        <button style={btn()} onClick={() => setScreen("title")}>← 戻る</button>
+        <span style={{ fontSize:16, fontWeight:700 }}>５文型まとめ</span>
+      </div>
+      <div style={{ display:"grid", gridTemplateColumns:"repeat(auto-fit,minmax(200px,1fr))", gap:10 }}>
+        {Object.entries(PATTERNS).map(([k,v]) => (
+          <div key={k} style={{ ...card, padding:"0.85rem 1rem" }}>
+            <div style={{ fontSize:11, color:"#818cf8", fontWeight:700, marginBottom:4 }}>{v.label}</div>
+            <div style={{ fontSize:16, fontWeight:800, color:"#e2e8f0", marginBottom:6 }}>{v.formula}</div>
+            <div style={{ fontSize:12, color:"#94a3b8", lineHeight:1.6 }}>{v.tip}</div>
+          </div>
+        ))}
+      </div>
+      <div style={{ marginTop:12, fontSize:12, color:"#475569", textAlign:"center" }}>S=主語 / V=動詞 / O=目的語 / C=補語</div>
+    </div><GS/></div>
+  );
+
+  if (screen === "select") return (
+    <div style={root}><div style={wrap}>
+      <div style={{ display:"flex", alignItems:"center", gap:10, marginBottom:16 }}>
+        <button style={btn()} onClick={() => setScreen("title")}>← 戻る</button>
+        <span style={{ fontSize:16, fontWeight:700 }}>ステージ選択</span>
+      </div>
+      <div style={{ display:"grid", gridTemplateColumns:"repeat(auto-fit,minmax(140px,1fr))", gap:12 }}>
+        {STAGES.map((s,i) => {
+          const locked = !unlocked[i];
+          return (
+            <div key={i} onClick={() => !locked && startStage(i)}
+              style={{ ...card, textAlign:"center", cursor:locked?"not-allowed":"pointer", opacity:locked?0.4:1, padding:"1.25rem 1rem", transition:"transform 0.15s, box-shadow 0.15s" }}
+              onMouseEnter={e=>{ if(!locked){e.currentTarget.style.transform="translateY(-3px)";e.currentTarget.style.boxShadow="0 8px 24px rgba(99,102,241,0.3)";} }}
+              onMouseLeave={e=>{ e.currentTarget.style.transform=""; e.currentTarget.style.boxShadow=""; }}>
+              <div style={{ fontSize:36, marginBottom:8 }}>{s.monster.emoji}</div>
+              <div style={{ fontSize:13, fontWeight:700, color:"#e2e8f0" }}>{locked?"🔒 ":""}Stage {i+1}</div>
+              <div style={{ fontSize:11, color:"#818cf8", marginTop:4 }}>{s.name}</div>
+            </div>
+          );
+        })}
+      </div>
+    </div><GS/></div>
+  );
+
+  if (screen === "result") {
+    const acc = total > 0 ? Math.round((correct/total)*100) : 0;
+    const allClear = stageIdx >= STAGES.length-1 && won;
+    const emoji = allClear?"👑":won?"🎉":"💀";
+    const title = allClear?"全ステージ制覇！":won?"ステージクリア！":"やられた…";
+    const msg = allClear?"完全クリア！英語文型マスターだ！":won?`${stg.monster.name}を倒した！スコア: ${score}点`:"もう一度挑戦しよう！文型まとめを見てから再挑戦もアリ！";
+    return (
+      <div style={root}><div style={wrap}>
+        <div style={{ ...card, textAlign:"center", padding:"2rem" }}>
+          <div style={{ fontSize:64, marginBottom:8 }}>{emoji}</div>
+          <h2 style={{ fontSize:22, fontWeight:800, color:"#e2e8f0", marginBottom:8 }}>{title}</h2>
+          <p style={{ fontSize:14, color:"#94a3b8", marginBottom:20 }}>{msg}</p>
+          <div style={{ display:"flex", justifyContent:"center", gap:12, marginBottom:24, flexWrap:"wrap" }}>
+            {[{v:score,l:"スコア"},{v:acc+"%",l:"正解率"},{v:maxCombo,l:"最大コンボ"}].map(({v,l}) => (
+              <div key={l} style={{ background:"rgba(99,102,241,0.1)", border:"1px solid rgba(99,102,241,0.25)", borderRadius:12, padding:"0.75rem 1.5rem", textAlign:"center" }}>
+                <div style={{ fontSize:26, fontWeight:800, color:"#818cf8" }}>{v}</div>
+                <div style={{ fontSize:12, color:"#64748b", marginTop:2 }}>{l}</div>
+              </div>
+            ))}
+          </div>
+          <div style={{ display:"flex", gap:10, justifyContent:"center", flexWrap:"wrap" }}>
+            <button style={btn()} onClick={() => setScreen("select")}>📋 ステージ選択</button>
+            <button style={btn("primary")} onClick={() => startStage(stageIdx)}>🔄 もう一度</button>
+            {won && stageIdx < STAGES.length-1 && (
+              <button style={btn("success")} onClick={() => startStage(stageIdx+1)}>次のステージ →</button>
+            )}
+          </div>
+        </div>
+      </div><GS/></div>
+    );
+  }
+
+  // BATTLE
+  const cfg = QTYPE_CONFIG[q.qtype];
+  return (
+    <div style={root}><div style={wrap}>
+      {comboPopup && (
+        <div style={{ position:"fixed", top:"15%", left:"50%", transform:"translateX(-50%)", background:"linear-gradient(135deg,#6366f1,#8b5cf6)", color:"#fff", fontSize:18, fontWeight:800, padding:"10px 28px", borderRadius:30, zIndex:99, boxShadow:"0 8px 32px rgba(99,102,241,0.6)", animation:"popCombo 1.4s forwards", pointerEvents:"none", whiteSpace:"nowrap" }}>
+          {comboPopup}
+        </div>
+      )}
+
+      {/* Status */}
+      <div style={{ display:"flex", alignItems:"center", gap:10, marginBottom:12 }}>
+        <span style={{ fontSize:18 }}>❤️</span>
+        <HpBar hp={hp} max={3} />
+        <span style={{ fontWeight:700, color:hp<=1?"#f87171":"#e2e8f0" }}>{hp}</span>
+        <div style={{ background:"rgba(99,102,241,0.2)", border:"1px solid rgba(99,102,241,0.3)", borderRadius:8, padding:"3px 10px", fontWeight:700, color:"#818cf8", fontSize:13 }}>⭐ {score}</div>
+        <div style={{ background:"rgba(139,92,246,0.2)", border:"1px solid rgba(139,92,246,0.3)", borderRadius:8, padding:"3px 10px", fontWeight:700, color:"#c084fc", fontSize:12 }}>Stage {stageIdx+1}</div>
+      </div>
+
+      {/* Monster */}
+      <div style={{ ...card, textAlign:"center", minHeight:110, position:"relative", background:"rgba(8,8,32,0.9)", overflow:"hidden" }}>
+        <div style={{ position:"absolute", inset:0, background:"radial-gradient(circle at 50% 40%,rgba(99,102,241,0.08) 0%,transparent 70%)", pointerEvents:"none" }} />
+        <div style={{ fontSize:56, lineHeight:1, marginBottom:4, display:"inline-block", animation:"monsterBounce 1.2s ease-in-out infinite", filter:"drop-shadow(0 4px 16px rgba(99,102,241,0.4))" }}>
+          {stg.monster.emoji}
+        </div>
+        <div style={{ fontSize:14, fontWeight:600, color:"#94a3b8", marginBottom:4 }}>{stg.monster.name}</div>
+        <MonsterHpBar hp={monsterHp} maxHp={stg.monster.maxHp} />
+        <DamageFlash trigger={damageTrigger} />
+      </div>
+
+      {/* Sentence */}
+      <div style={card}>
+        <div style={{ fontSize:11, color:"#64748b", marginBottom:4 }}>
+          {q.qtype==="sort" ? "最終問題！" : `問題 ${qIdx+1} / ${stg.questions.length}`}
+        </div>
+        <span style={{ display:"inline-block", fontSize:11, fontWeight:700, padding:"2px 10px", borderRadius:6, marginBottom:8, background:`${cfg.color}22`, color:cfg.color, border:`1px solid ${cfg.color}55` }}>
+          {cfg.label}
+        </span>
+        {q.s && <div style={{ fontSize:18, fontWeight:700, color:"#e2e8f0", marginBottom:4 }}>{q.s}</div>}
+        <div style={{ fontSize:13, color:"#64748b" }}>{q.jp}</div>
+      </div>
+
+      {/* Question — key forces child state reset on question change */}
+      <div key={`${stageIdx}-${qIdx}`}>
+        {q.qtype==="mc"   && <MCQuestion   q={q} answered={answered} onAnswer={answerMC} />}
+        {q.qtype==="eq"   && <EQQuestion   q={q} answered={answered} onAnswer={answerEQ} />}
+        {q.qtype==="sv"   && <SVQuestion   q={q} answered={answered} onAnswer={answerSV} />}
+        {q.qtype==="sort" && <SortQuestion q={q} sortPlaced={sortPlaced} answered={answered} feedback={feedback} onAdd={addSortWord} onRemove={removeSortWord} onClear={clearSort} onCheck={checkSort} />}
+      </div>
+
+      {hintVisible && (
+        <div style={{ background:"rgba(251,191,36,0.1)", border:"1px solid rgba(251,191,36,0.3)", borderRadius:10, padding:"0.65rem 1rem", fontSize:13, color:"#fbbf24", marginBottom:10 }}>
+          💡 {q.hint}
+        </div>
+      )}
+
+      {feedback && (
+        <div style={{ background:feedback.ok?"rgba(16,185,129,0.1)":"rgba(239,68,68,0.1)", border:`1px solid ${feedback.ok?"rgba(16,185,129,0.4)":"rgba(239,68,68,0.4)"}`, borderRadius:10, padding:"0.75rem 1rem", fontSize:14, color:feedback.ok?"#34d399":"#f87171", marginBottom:10, lineHeight:1.6 }}>
+          {feedback.ok?"✅ ":"❌ "}{feedback.msg}
+        </div>
+      )}
+
+      <div style={{ display:"flex", gap:8, flexWrap:"wrap" }}>
+        {!answered && <button style={btn()} onClick={() => setHintVisible(true)}>💡 ヒント</button>}
+        {answered && <button style={btn("primary")} onClick={nextQuestion}>次へ →</button>}
+      </div>
+    </div><GS/></div>
+  );
+}
